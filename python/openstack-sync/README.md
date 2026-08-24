@@ -16,8 +16,12 @@ openstack_sync/
     framework.py                HookConfig, SyncPlugin, run_sync(), run_hook()
     placeholder.py              connectivity probe (no CRs)
     router_flavors.py           NeutronRouterFlavor hook
+    ironic_runbooks.py          IronicRunbook hook
   plugins/
     common.py                   OpenStack helpers shared by all plugins
+    ironic/runbooks/
+      config.py                 plugin constants
+      reconcile.py              load-only CR processing
     neutron/router_flavors/
       config.py                 plugin constants
       markers.py                ownership markers
@@ -77,9 +81,10 @@ reading the binding context, and the exit code.
    keys, such as `PRUNE`, `SYNC_CRONTAB`, `READY_RETRIES` and `READY_DELAY`.
    Plugins read custom prefixed env vars directly.
 
-3. **Write the plugin package** under `plugins/<service>/<resource>/` with the
-   same four modules as `router_flavors`: `config.py` (constants), `markers.py`
-   (how you record that the operator owns a resource), `reconcile.py`, `prune.py`.
+3. **Write the plugin package** under `plugins/<service>/<resource>/`.
+   `config.py` and `reconcile.py` are the usual minimum. Add `markers.py` when
+   the plugin stamps ownership into OpenStack resources, and `prune.py` only
+   when deleting resources after CR removal is safe and implemented.
 
 4. **Write the hook** — subclass `SyncPlugin` and wire it up:
 

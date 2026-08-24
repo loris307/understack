@@ -498,10 +498,10 @@ or event-source logs when verifying this behavior in an environment.
 
 ### Runbook CRD
 
-The runbook CRD is defined under
-`runbook-crd`, and the shell operator hook
-that syncs Kubernetes `IronicRunbook` objects into Ironic is
-`create_runbook.sh`.
+The runbook CRD is defined under `components/openstack-sync-operator/crds/`.
+The `ironic_runbooks.py` hook in `openstack-sync-operator` currently loads
+Kubernetes `IronicRunbook` objects and patches sync status. Ironic API
+create/update/delete reconciliation will be added separately.
 
 Checked-in sample runbooks include:
 
@@ -525,4 +525,4 @@ they are deployed unless the environment confirms that.
 | `sensor-ironic-node-reclean.yaml` | Existing clean-failed event sensor |
 | `pr-clean-failed-servers.yaml` | Existing clean-failed Prometheus alert |
 | `server-firmware-update.yaml` | Existing firmware runbook workflow |
-| `runbook-crd/samples` | Sample runbook manifests, not assumed deployed |
+| `components/openstack-sync-operator/crds` | OpenStack sync CRD manifests |

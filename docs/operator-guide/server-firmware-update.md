@@ -62,9 +62,11 @@ flowchart TB
     E --> F(Run Matching Runbooks)
 ```
 
-## Runbook Operator
+## Runbook Sync
 
-The Ironic Runbook Operator was written using [shell-operator](https://github.com/flant/shell-operator). Essentially it listens for create, update or delete events on any Runbook resources, and then issues the appropriate calls to the Openstack Ironic API. These operations are defined by basic shell hooks, which can be found [here](https://github.com/rackerlabs/understack/tree/main/containers/shell-operator-ironic/hooks)
+`IronicRunbook` resources are owned by the `openstack-sync-operator` framework.
+The current hook loads runbook CRs and patches sync status; Ironic API
+create/update/delete reconciliation will be added separately.
 
 ```mermaid
 architecture-beta

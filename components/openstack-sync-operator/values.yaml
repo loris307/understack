@@ -30,6 +30,7 @@ rbac:
 plugins:
   openstackPlaceholder: false
   neutronRouterFlavors: false
+  ironicRunbooks: false
 
 pluginData:
   openstackPlaceholder:
@@ -55,3 +56,14 @@ pluginData:
         # When true, removing a NeutronRouterFlavor CR also deletes its unused
         # operator-managed OpenStack flavor. Enable this before removing the CR.
         PRUNE: false
+
+  ironicRunbooks:
+    hook:
+      path: /hooks/ironic_runbooks.py
+      crd: crds/baremetal.ironicproject.org_ironicrunbooks.yaml
+      envPrefix: IRONIC_RUNBOOK
+      env:
+        # Ironic runbook API reconciliation is not implemented yet. The hook
+        # currently consumes CRs through the framework and records load status.
+        READY_RETRIES: 30
+        READY_DELAY: 10
