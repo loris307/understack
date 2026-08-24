@@ -1,14 +1,16 @@
 """Tests for the Ironic runbook hook wiring.
 
-The hook is intentionally load-only for now. These tests keep that phase honest:
-it registers the right CRD watch, delegates through the plugin package, and
-processes CRs through the shared framework without doing Ironic API CRUD.
+The hook registers the right CRD watch, delegates reconcile and prune to the
+plugin package, and processes CRs through the shared framework. What each
+delegate does is covered in ``test_ironic_runbooks_reconcile.py`` and
+``test_ironic_runbooks_prune.py``.
 """
 
 from __future__ import annotations
 
 import importlib
 import json
+import types
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -17,13 +19,18 @@ import pytest
 
 from openstack_sync.hooks import ironic_runbooks as hook
 from openstack_sync.hooks.framework import HookConfig
+from openstack_sync.plugins.common import ConfigError
+from openstack_sync.plugins.ironic.runbooks import markers
 from openstack_sync.plugins.ironic.runbooks.config import BINDING_NAME
 from openstack_sync.plugins.ironic.runbooks.config import ENV_PREFIX
-from openstack_sync.plugins.ironic.runbooks.config import LOAD_ONLY_NOTE
+from openstack_sync.plugins.ironic.runbooks.config import RUNBOOK_MICROVERSION
+from tests.test_ironic_runbooks_reconcile import FakeBaremetal
 
 CRD_API_VERSION = "baremetal.ironicproject.org/v1alpha1"
 CRD_KIND = "IronicRunbook"
 CRD_RESOURCE = "ironicrunbooks.baremetal.ironicproject.org"
+
+RUNBOOK_NAME = "firmware-r740xd"
 
 ENV_NAMES = (
     "BINDING_CONTEXT_PATH",
@@ -171,7 +178,7 @@ def test_plugin_reconcile_delegates_to_sync_runbook():
     plugin = hook.IronicRunbookPlugin(make_ironic_config())
     conn = mock.MagicMock()
     cache: dict[str, Any] = {}
-    spec = {"runbookName": "bios-r740xd-2.23.0", "steps": []}
+    spec = {"runbookName": "CUSTOM_BIOS_R740XD", "steps": []}
 
     with mock.patch.object(
         hook.reconcile_module, "sync_runbook", return_value=["a note"]
@@ -182,6 +189,35 @@ def test_plugin_reconcile_delegates_to_sync_runbook():
     sync_runbook.assert_called_once_with(conn, spec, cache)
 
 
+def test_plugin_waits_for_the_runbook_api_with_the_configured_budget():
+    plugin = hook.IronicRunbookPlugin(
+        make_ironic_config(ready_retries=5, ready_delay=2)
+    )
+    conn = mock.MagicMock()
+
+    with mock.patch.object(hook.client, "wait_for_runbook_api") as wait:
+        plugin.wait_for_api(conn)
+
+    wait.assert_called_once_with(conn, retries=5, delay=2)
+
+
+def test_plugin_prunes_only_when_the_chart_enabled_it():
+    """PRUNE is opt-in: deleting a runbook is not undone by re-adding the CR."""
+    conn = mock.MagicMock()
+    specs = [{"runbookName": "CUSTOM_KEEP", "steps": []}]
+
+    with mock.patch.object(hook.prune_module, "prune_removed_runbooks") as do_prune:
+        hook.IronicRunbookPlugin(make_ironic_config(prune=False)).prune(
+            conn, specs, authoritative_empty=False
+        )
+        do_prune.assert_not_called()
+
+        hook.IronicRunbookPlugin(make_ironic_config(prune=True)).prune(
+            conn, specs, authoritative_empty=True
+        )
+        do_prune.assert_called_once_with(conn, specs, authoritative_empty=True)
+
+
 def test_main_returns_zero_when_hook_disabled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
@@ -189,7 +225,7 @@ def test_main_returns_zero_when_hook_disabled(
     set_crd_identity(monkeypatch)
     monkeypatch.setenv(
         "BINDING_CONTEXT_PATH",
-        write_binding_context(tmp_path, schedule_context("bios-r740xd-2.23.0")),
+        write_binding_context(tmp_path, schedule_context(RUNBOOK_NAME)),
     )
 
     with (
@@ -205,7 +241,7 @@ def test_main_returns_zero_when_hook_disabled(
     status.assert_not_called()
 
 
-def test_main_processes_runbook_as_load_only(
+def test_main_reconciles_the_runbook_and_reports_synced(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
     clear_env(monkeypatch)
@@ -214,7 +250,7 @@ def test_main_processes_runbook_as_load_only(
     monkeypatch.setenv(f"{ENV_PREFIX}_STATUS_ENABLED", "true")
     monkeypatch.setenv(
         "BINDING_CONTEXT_PATH",
-        write_binding_context(tmp_path, schedule_context("bios-r740xd-2.23.0")),
+        write_binding_context(tmp_path, schedule_context(RUNBOOK_NAME)),
     )
 
     with (
@@ -224,14 +260,125 @@ def test_main_processes_runbook_as_load_only(
             return_value=mock.MagicMock(),
         ) as connect,
         mock.patch("openstack_sync.hooks.framework.patch_resource_status") as status,
+        mock.patch.object(hook.client, "wait_for_runbook_api"),
+        mock.patch.object(
+            hook.reconcile_module, "sync_runbook", return_value=[]
+        ) as sync_runbook,
     ):
         assert hook.main() == 0
 
     connect.assert_called_once_with("infrasetup", "understack")
+    assert sync_runbook.call_args.args[1]["runbookName"] == RUNBOOK_NAME
     assert status.call_args.kwargs["sync_status"] == "Synced"
     assert status.call_args.kwargs["crd_kind"] == CRD_KIND
     assert status.call_args.kwargs["crd_resource"] == CRD_RESOURCE
-    assert status.call_args.kwargs["message"] == (
-        "Successfully reconciled ironic runbook CR; "
-        f"needs manual action: {LOAD_ONLY_NOTE}"
+    assert (
+        status.call_args.kwargs["message"] == "Successfully reconciled ironic runbook"
     )
+
+
+def test_main_reports_failed_when_the_runbook_cannot_be_reconciled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    clear_env(monkeypatch)
+    set_crd_identity(monkeypatch)
+    monkeypatch.setenv(f"{ENV_PREFIX}_ENABLED", "true")
+    monkeypatch.setenv(f"{ENV_PREFIX}_STATUS_ENABLED", "true")
+    monkeypatch.setenv(f"{ENV_PREFIX}_PRUNE", "true")
+    monkeypatch.setenv(
+        "BINDING_CONTEXT_PATH",
+        write_binding_context(tmp_path, schedule_context(RUNBOOK_NAME)),
+    )
+
+    with (
+        mock.patch.object(hook.sys, "argv", ["ironic_runbooks.py"]),
+        mock.patch(
+            "openstack_sync.hooks.framework.get_openstack_connection",
+            return_value=mock.MagicMock(),
+        ),
+        mock.patch("openstack_sync.hooks.framework.patch_resource_status") as status,
+        mock.patch.object(hook.client, "wait_for_runbook_api"),
+        mock.patch.object(
+            hook.reconcile_module,
+            "sync_runbook",
+            side_effect=ConfigError("steps must be a non-empty list"),
+        ),
+        mock.patch.object(hook.prune_module, "prune_removed_runbooks") as do_prune,
+    ):
+        assert hook.main() == 1
+
+    assert status.call_args.kwargs["sync_status"] == "Failed"
+    assert status.call_args.kwargs["message"] == "steps must be a non-empty list"
+    # The desired set is unknown once a CR failed, so nothing may be deleted.
+    do_prune.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# End to end
+# ---------------------------------------------------------------------------
+
+
+def test_main_creates_then_prunes_against_a_fake_ironic(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """One pass through the whole chain with nothing below the hook mocked.
+
+    Binding context -> framework -> reconcile -> runbook client -> Ironic routes,
+    then the same for prune once the CR is gone. Only the connection, the
+    microversion discovery and kubectl are stood in for.
+    """
+    fake = FakeBaremetal()
+    conn = types.SimpleNamespace(baremetal=fake)
+
+    def run(contexts: list[dict[str, Any]], prune: str) -> int:
+        monkeypatch.setenv(
+            "BINDING_CONTEXT_PATH", write_binding_context(tmp_path, contexts)
+        )
+        monkeypatch.setenv(f"{ENV_PREFIX}_PRUNE", prune)
+        with (
+            mock.patch.object(hook.sys, "argv", ["ironic_runbooks.py"]),
+            mock.patch(
+                "openstack_sync.hooks.framework.get_openstack_connection",
+                return_value=conn,
+            ),
+            mock.patch("openstack_sync.hooks.framework.patch_resource_status"),
+            mock.patch.object(
+                hook.client.openstack_utils,
+                "maximum_supported_microversion",
+                return_value=RUNBOOK_MICROVERSION,
+            ),
+        ):
+            return hook.main()
+
+    clear_env(monkeypatch)
+    set_crd_identity(monkeypatch)
+    monkeypatch.setenv(f"{ENV_PREFIX}_ENABLED", "true")
+
+    assert run(schedule_context(RUNBOOK_NAME), "false") == 0
+    created = fake.runbooks[RUNBOOK_NAME]
+    assert created["steps"][0]["args"] == {
+        "settings": [{"component": "bios", "wait": 1200}]
+    }
+    assert created["description"] == f"{RUNBOOK_NAME} description"
+    assert created["traits"] == ["CUSTOM_DELL_POWEREDGE_R740XD"]
+    assert markers.is_managed_runbook(created)
+
+    # A second pass over an unchanged CR must not write anything.
+    fake.calls.clear()
+    assert run(schedule_context(RUNBOOK_NAME), "false") == 0
+    assert fake.calls_for("PATCH") == []
+    assert fake.calls_for("POST") == []
+    assert fake.calls_for("PUT") == []
+
+    # The CR is deleted: with PRUNE on, the runbook goes with it.
+    deleted = [
+        {
+            "binding": BINDING_NAME,
+            "type": "Event",
+            "watchEvent": "Deleted",
+            "object": ironic_runbook_object(RUNBOOK_NAME),
+            "snapshots": {BINDING_NAME: []},
+        }
+    ]
+    assert run(deleted, "true") == 0
+    assert fake.runbooks == {}

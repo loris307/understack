@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Shell-operator hook for Ironic runbook synchronization."""
+"""Shell-operator hook for Ironic runbook reconciliation."""
 
 from __future__ import annotations
 
-import logging
 import sys
 from typing import Any
 
@@ -14,23 +13,43 @@ from openstack_sync.hooks.framework import hook_enabled
 from openstack_sync.hooks.framework import hook_inputs
 from openstack_sync.hooks.framework import run_hook
 from openstack_sync.hooks.framework import run_sync
+from openstack_sync.plugins.ironic.runbooks import client
+from openstack_sync.plugins.ironic.runbooks import prune as prune_module
 from openstack_sync.plugins.ironic.runbooks import reconcile as reconcile_module
 from openstack_sync.plugins.ironic.runbooks.config import BINDING_NAME
 from openstack_sync.plugins.ironic.runbooks.config import ENV_PREFIX
 
-LOG = logging.getLogger(__name__)
-
 
 class IronicRunbookPlugin(SyncPlugin):
-    """Load IronicRunbook CRs through the openstack-sync framework."""
+    """Sync IronicRunbook CRs into Ironic runbooks."""
 
-    noun = "ironic runbook CR"
+    noun = "ironic runbook"
 
-    def wait_for_api(self, _conn: Any) -> None:
-        LOG.debug("Skipping Ironic readiness probe until API reconciliation exists")
+    def wait_for_api(self, conn: Any) -> None:
+        client.wait_for_runbook_api(
+            conn,
+            retries=self.config.ready_retries,
+            delay=self.config.ready_delay,
+        )
 
     def reconcile(self, conn: Any, spec: dict[str, Any], cache: Any) -> list[str]:
+        # No cache: the API version is a constant, and a runbook is reconciled
+        # entirely from its own CR, so there is nothing for one CR to hand the
+        # next.
         return reconcile_module.sync_runbook(conn, spec, cache)
+
+    def prune(
+        self,
+        conn: Any,
+        desired_specs: list[dict[str, Any]],
+        *,
+        authoritative_empty: bool,
+    ) -> None:
+        if not self.config.prune:
+            return
+        prune_module.prune_removed_runbooks(
+            conn, desired_specs, authoritative_empty=authoritative_empty
+        )
 
 
 def main() -> int:

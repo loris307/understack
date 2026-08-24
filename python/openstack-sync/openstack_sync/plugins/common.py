@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import time
+from collections.abc import Callable
 from typing import Any
 
 from openstack import exceptions as openstack_exceptions
@@ -146,8 +147,50 @@ def meta_info_payload(value: Any) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Neutron network readiness probe
+# API readiness probes
 # ---------------------------------------------------------------------------
+
+
+def wait_for_openstack_api(
+    service: str,
+    probe: Callable[[], Any],
+    retries: int = 30,
+    delay: float = 10.0,
+) -> None:
+    """Poll *probe* until it succeeds, or raise once *retries* is exhausted.
+
+    A probe should be the cheapest read that proves the plugin can do its work:
+    reaching the endpoint is not the same as being allowed to list the resource
+    the plugin reconciles.
+
+    :exc:`ConfigError` is re-raised on the first attempt rather than retried. It
+    means the credentials, the cloud, or the API version cannot satisfy the
+    plugin at all, and no amount of waiting changes that -- retrying would only
+    delay the failure by ``retries * delay`` seconds.
+
+    Args:
+        service: OpenStack service name, used in log and error messages.
+        probe: Zero-argument callable that raises while the API is not ready.
+        retries: Maximum number of attempts before raising.
+        delay: Seconds to wait between attempts.
+
+    Raises:
+        ConfigError: Immediately, when *probe* raises it.
+        RuntimeError: When the API does not become ready within *retries*.
+    """
+    for attempt in range(1, retries + 1):
+        try:
+            probe()
+            return
+        except ConfigError:
+            raise
+        except Exception as exc:
+            if attempt >= retries:
+                raise RuntimeError(
+                    f"{service} API did not become ready after {retries} attempt(s)"
+                ) from exc
+            LOG.info("Waiting for %s API (%s/%s): %s", service, attempt, retries, exc)
+            time.sleep(delay)
 
 
 def wait_for_openstack_network(
@@ -165,17 +208,12 @@ def wait_for_openstack_network(
     Raises:
         RuntimeError: When the API does not become ready within *retries*.
     """
-    for attempt in range(1, retries + 1):
-        try:
-            next(iter(conn.network.flavors()), None)
-            return
-        except Exception as exc:
-            if attempt >= retries:
-                raise RuntimeError(
-                    f"Neutron API did not become ready after {retries} attempt(s)"
-                ) from exc
-            LOG.info("Waiting for Neutron API (%s/%s): %s", attempt, retries, exc)
-            time.sleep(delay)
+    wait_for_openstack_api(
+        "Neutron",
+        lambda: next(iter(conn.network.flavors()), None),
+        retries=retries,
+        delay=delay,
+    )
 
 
 # ---------------------------------------------------------------------------

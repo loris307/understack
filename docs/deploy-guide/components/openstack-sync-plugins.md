@@ -65,3 +65,39 @@ Kubernetes validates required fields, types, enums, and defaults through the
 operator-owned CRD when ArgoCD applies the CR. The editor schemas are stricter
 about unknown spec fields, so add new schema fields with the matching
 operator hook/CRD change when a plugin needs new data.
+
+## Running a Synced Ironic Runbook
+
+Syncing a runbook does not execute it. Once the hook reports `Synced`, run it
+against a node with whichever command matches the node's provision state:
+
+```bash
+# node in 'manageable' state
+openstack baremetal node clean <node-uuid> --runbook <runbook-name>
+
+# node in 'active' or 'available' state
+openstack baremetal node service <node-uuid> --runbook <runbook-name>
+
+# watch progress
+openstack baremetal node show <node-uuid> -f value -c provision_state
+```
+
+Ironic only runs a runbook on a node that carries all of the runbook's
+`spec.traits`, so add them to the node first:
+
+```bash
+openstack baremetal node add trait <node-uuid> CUSTOM_DELL_IDRAC
+```
+
+From workflow code, `understack_workflows.ironic_node.transition` wraps the same
+call and waits for the node to come back to its starting state:
+
+```python
+transition(node, "clean", expected_state="manageable", runbook=runbook_uuid)
+```
+
+One coupling to be aware of when naming runbooks: the trait-driven firmware path,
+`apply_firmware_updates` in `understack_workflows/ironic_node.py`, reads a node's
+`CUSTOM_FIRMWARE_UPDATE_*` traits and resolves each one to a runbook **by name**.
+A runbook meant to be found that way must therefore be named for the trait, even
+though `spec.runbookName` otherwise accepts any URL-safe name.

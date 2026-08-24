@@ -21,7 +21,10 @@ openstack_sync/
     common.py                   OpenStack helpers shared by all plugins
     ironic/runbooks/
       config.py                 plugin constants
-      reconcile.py              load-only CR processing
+      client.py                 runbook REST calls
+      markers.py                ownership markers
+      reconcile.py              converge one CR
+      prune.py                  delete runbooks whose CR was removed
     neutron/router_flavors/
       config.py                 plugin constants
       markers.py                ownership markers

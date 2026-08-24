@@ -169,11 +169,22 @@ For Neutron router flavors, the enabled hook watches `NeutronRouterFlavor` CRs,
 adds the configured periodic schedule, reconciles Neutron flavors and service
 profiles through `openstacksdk`, and patches CR status.
 
-For Ironic runbooks, the enabled hook watches `IronicRunbook` CRs and processes
-them through the framework, including status patching. Ironic API
-create/update/delete reconciliation is intentionally deferred to a later change.
-The legacy `shell-operator-ironic` runbook controller is no longer deployed by
-`components/ironic`; do not re-enable that old controller alongside this hook.
+For Ironic runbooks, the enabled hook watches `IronicRunbook` CRs, adds the
+configured periodic schedule, reconciles Ironic runbooks and their traits, and
+patches CR status. The legacy `shell-operator-ironic` runbook controller is no
+longer deployed by `components/ironic`; do not re-enable that old controller
+alongside this hook.
+
+The hook requires **Ironic API microversion 1.112**, for the runbook
+`description` field and the runbook traits endpoints. It checks this at readiness
+and fails with a message naming the requirement.
+
+Two things for CR authors:
+
+- `spec.runbookName` is the identity the operator syncs by, so changing it
+  creates a new runbook rather than renaming the existing one.
+- `spec.traits` decides which nodes a runbook may act on. A runbook with no
+  traits matches no nodes.
 
 When no hook is enabled, the operator can still start. In that state the Role
 has no custom-resource permissions and no OpenStack sync work is expected.

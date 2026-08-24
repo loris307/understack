@@ -21,6 +21,10 @@ spec:
     - name: Runbook
       type: string
       jsonPath: .spec.runbookName
+    - name: Description
+      type: string
+      jsonPath: .spec.description
+      priority: 1
     - name: Public
       type: boolean
       jsonPath: .spec.public
@@ -80,17 +84,21 @@ spec:
                     minLength: 1
                     maxLength: 256
               runbookName:
-                description: Ironic runbook name.
+                description: >-
+                  Runbook name, and the identity the operator syncs by. Renaming
+                  creates a new runbook rather than renaming the existing one.
                 type: string
                 minLength: 1
                 maxLength: 255
-                pattern: ^[A-Za-z0-9._-]+$
+                pattern: ^[A-Za-z0-9._~-]+$
               description:
                 description: Human-readable runbook description.
                 type: string
-                maxLength: 1000
+                maxLength: 255
               traits:
-                description: Traits that select which nodes may use this runbook.
+                description: >-
+                  Traits deciding which nodes this runbook may act on. A node
+                  must carry them all; a runbook with no traits matches no nodes.
                 type: array
                 default: []
                 items:
@@ -110,22 +118,16 @@ spec:
                   - order
                   properties:
                     interface:
-                      description: Ironic interface that owns this step.
+                      description: Interface that owns this cleaning step.
                       type: string
                       enum:
                       - bios
-                      - raid
                       - deploy
+                      - firmware
                       - management
                       - power
-                      - storage
+                      - raid
                       - vendor
-                      - rescue
-                      - console
-                      - boot
-                      - inspect
-                      - network
-                      - firmware
                     step:
                       description: Step name for the selected interface.
                       type: string
@@ -144,15 +146,21 @@ spec:
                 type: boolean
                 default: false
               public:
-                description: Whether the runbook is available to all projects.
+                description: >-
+                  Whether the runbook is available to all projects. A public
+                  runbook cannot have an owner.
                 type: boolean
                 default: false
               owner:
-                description: Project or tenant that owns this runbook.
+                description: >-
+                  Project that owns this runbook. Leave unset to let Ironic
+                  assign the credentials' own project.
                 type: string
                 maxLength: 255
               extra:
-                description: Additional Ironic runbook metadata.
+                description: >-
+                  Additional runbook metadata. The operator also keeps its
+                  ownership markers here, under _understack_runbook_ keys.
                 type: object
                 x-kubernetes-preserve-unknown-fields: true
           status:

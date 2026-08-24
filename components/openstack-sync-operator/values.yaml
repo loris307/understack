@@ -63,7 +63,11 @@ pluginData:
       crd: crds/baremetal.ironicproject.org_ironicrunbooks.yaml
       envPrefix: IRONIC_RUNBOOK
       env:
-        # Ironic runbook API reconciliation is not implemented yet. The hook
-        # currently consumes CRs through the framework and records load status.
+        SYNC_CRONTAB: "0 * * * *"
+        # Ironic readiness wait before a runbook reconcile fails.
+        # Total wait is READY_RETRIES * READY_DELAY seconds.
         READY_RETRIES: 30
         READY_DELAY: 10
+        # When true, removing an IronicRunbook CR also deletes its
+        # operator-owned Ironic runbook. Enable this before removing the CR.
+        PRUNE: false
