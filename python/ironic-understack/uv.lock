@@ -385,7 +385,7 @@ wheels = [
 
 [[package]]
 name = "ironic"
-version = "35.0.1"
+version = "37.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -436,9 +436,9 @@ dependencies = [
     { name = "websockify" },
     { name = "zeroconf" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a0/24/0714b1c7358a8b169595964acfa25ede6efe164741af2717ac56bab84e7f/ironic-35.0.1.tar.gz", hash = "sha256:c15ec1e71c6ad2a9bf83d30804c413ab147dffa29ee2aa7825be1757f04f53fd", size = 3256541, upload-time = "2026-05-06T09:18:02.924Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/06/3e/b4415e6965c340a5f7f9055385f106fa9f1d1222635f75d72afbc12f2d2c/ironic-37.0.0.tar.gz", hash = "sha256:6710268d28c81827a035a18dc128c04f65eb0a435877a2801d84793ebea6d7ab", size = 3107964, upload-time = "2026-06-10T15:22:06.676Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/eb/b1/2e1df7b9d3bac8e9dac8012f2e1a2647fa3b6b6abb3686a13500a8ccfdea/ironic-35.0.1-py3-none-any.whl", hash = "sha256:fdf367ff829e2d9a4af3e6a593ca8aefc4daf4be3fc0502ca5b6bdc2c7b3675d", size = 2571470, upload-time = "2026-05-06T09:18:00.953Z" },
+    { url = "https://files.pythonhosted.org/packages/95/33/10d566e2a6ebbe1fc2413c7bbd30cd8ba63466c145cf9c0c050b7bb25647/ironic-37.0.0-py3-none-any.whl", hash = "sha256:1d1f081ee08ca8d476b502ae6261e4f782a3388dfc0be169890291740d2d9be0", size = 2410745, upload-time = "2026-06-10T15:22:04.839Z" },
 ]
 
 [[package]]
@@ -460,7 +460,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ironic", specifier = ">=35.0,<36" },
+    { name = "ironic", specifier = ">=37,<38" },
     { name = "pyyaml", specifier = "~=6.0" },
 ]
 
