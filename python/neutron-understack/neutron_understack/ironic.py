@@ -122,8 +122,7 @@ class IronicClient:
             return None
 
     def attach_vif_to_node(self, node: str | BaremetalNode, vif_id: str) -> None:
-        """Attach a Neutron port (VIF) to the node..
-        """
+        """Attach a Neutron port (VIF) to the node."""
         node_id = node.id if isinstance(node, BaremetalNode) else node
         LOG.info("Attaching VIF %s to Ironic node %s", vif_id, node_id)
         self.irclient.attach_vif_to_node(node, vif_id)
